@@ -28,11 +28,18 @@ Bot: **@youpi_support_bot**
 7. On approval the customer gets the full step-by-step solution for their
    category and plan.
 
+## Cloud (phone off) — see README_CLOUD.md
+
+The same bot runs on any small always-on host (Render free + keep-alive ping).
+In the cloud it verifies payments by reading **Kotak credit emails** from Gmail
+IMAP (`GMAIL_USER` + `GMAIL_APP_PASSWORD`), so nothing depends on this phone.
+
 ## Two ways payment gets confirmed
 
 | Path | Needs | Speed |
 |---|---|---|
-| **Bank SMS on this phone** (default) | root (already there) — bot reads the SMS inbox via `su` | instant |
+| **Kotak credit email → Gmail IMAP** (cloud path) | `GMAIL_USER` + app password | instant |
+| **Bank SMS on this phone** (phone path) | root (already there) — bot reads the SMS inbox via `su` | instant |
 | YouPI `payment_observations` | YouPI `sms-observer` running | instant |
 | Owner tap | nothing — just tap ✅ in the Telegram card | seconds |
 
