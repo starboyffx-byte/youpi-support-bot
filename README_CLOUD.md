@@ -1,79 +1,107 @@
-# Cloud deploy — phone off hone par bhi bot chalta rahega
+# Cloud deploy — Cloudflare Worker (phone off ho to bhi bot chalta hai)
 
-Ye bot **long-polling** Telegram bot hai (koi webhook/port forward nahi chahiye).
-24x7 chalane ke liye ise kisi server par rakhte hain.
+Bot **webhook** mode me chalta hai: Telegram khud Worker ko message bhejta hai,
+isliye na long-polling chahiye, na koi server jo 24x7 jaga rahe. Free plan par
+hamesha on rehta hai, phone band ho to bhi.
 
-Repo: `github.com/starboyffx-byte/youpi-support-bot` (private)
+- **Live URL:** `https://youpi-support-bot.youpi-support.workers.dev`
+- **Webhook:** `/tg` (secret token header se protected)
+- **Health:** `/health`
+- **Storage:** Cloudflare KV namespace `youpi-bot`
+
+`render.yaml`, `Dockerfile` aur GitHub keep-alive workflow ab **use nahi hote**
+(sirf local Python bot ke liye reference hain).
 
 ---
 
-## Plan: Render (free, card nahi) + GitHub Actions keep-alive
+## Files
 
-Render ka free web service 15 min bina traffic ke so jata hai. Isliye
-`.github/workflows/keepalive.yml` har 10 min me `/health` ko ping karta hai —
-service jagti rehti hai, bot chalta rehta hai.
-
-### 1. Render account
-1. https://dashboard.render.com/register → **GitHub** se sign in.
-2. **New +** → **Web Service** → repo `youpi-support-bot` chuno.
-3. Settings:
-   - Name: `youpi-support-bot`
-   - Region: Singapore (ya Frankfurt)
-   - Runtime: **Docker** (repo me Dockerfile hai)
-   - Instance: **Free**
-   - Health Check Path: `/health`
-4. **Environment** me ye daalo:
-
-| Key | Value |
+| File | Kaam |
 |---|---|
-| `TELEGRAM_BOT_TOKEN` | BotFather token |
+| `worker/worker.js` | Worker source — yahan edit karein |
+| `worker/build.mjs` | `kb.json` ko worker ke andar inline karke `dist.js` banata hai |
+| `worker/dist.js` | Built bundle — **yahi upload hota hai** |
+| `kb.json` | Saari Hinglish copy (6 categories). Sirf `<b>` tags, raw `&` nahi |
+
+## Build
+
+```bash
+node worker/build.mjs        # worker/dist.js banata hai
+```
+
+## Deploy
+
+Cloudflare API se seedha upload (wrangler ki zaroorat nahi — is device par
+workerd arm64 par nahi chalta):
+
+```bash
+T=/data/user/0/ai.antigem/files/usr/tmp/opencode
+set -a; . ~/.config/youpi/cf.env; set +a
+ACCT=25c806c8dc6580374b5eeb328be678c4
+
+curl -X PUT "https://api.cloudflare.com/client/v4/accounts/$ACCT/workers/scripts/youpi-support-bot" \
+  -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+  -F "metadata=@$T/meta.json;type=application/json" \
+  -F "worker.js=@worker/dist.js;type=application/javascript+module;filename=worker.js"
+```
+
+`filename=worker.js` **zaroori** hai, warna `10021 No such module: worker.js` aata hai.
+
+`$T/meta.json` me saare bindings hain (KV + vars). Neeche reference:
+
+| Binding | Value |
+|---|---|
+| `BOT` (KV namespace) | `c6890341b7eb4ca6a2301216e644d10c` |
+| `BOT_TOKEN` | BotFather token |
 | `OWNER_TG_ID` | `1338279885` |
-| `OWNER_CLAIM_CODE` | `741952` |
+| `WEBHOOK_SECRET` | random, `setWebhook` ke `secret_token` se match |
 | `UPI_ID` | `8789221890@kotakbank` |
 | `UPI_NAME` | `Vicky Kumar Das` |
-| `PRICE_BASIC` | `2000` |
-| `PRICE_PRIORITY` | `5000` |
-| `GMAIL_USER` | `starboyffx@gmail.com` |
-| `GMAIL_APP_PASSWORD` | 16-char app password (neeche) |
-| `BOT_DB` | `/data/bot.sqlite` |
+| `PRICE_BASIC` / `PRICE_PRIORITY` | `2000` / `5000` |
+| `BRAND` | `YouPI · SkillCraft Pay Support` |
+| `CLAIM_CODE` | pehle user ko owner banane ka one-time code |
 
-5. **Create Web Service** → deploy hone do (2-4 min).
-6. URL milega jaise `https://youpi-support-bot.onrender.com`.
+## Webhook set karna (ek baar)
 
-### 2. Keep-alive (taaki so na jaye)
-GitHub repo → Settings → Secrets and variables → Actions → **New repository secret**
-- Name: `HEALTH_URL`
-- Value: `https://youpi-support-bot.onrender.com`
+```bash
+TOKEN=<bot token>
+S=$(cat /data/user/0/ai.antigem/files/usr/tmp/opencode/whsec.txt)
+curl "https://api.telegram.org/bot$TOKEN/setWebhook" \
+  -d "url=https://youpi-support-bot.youpi-support.workers.dev/tg" \
+  -d "secret_token=$S" \
+  -d 'allowed_updates=["message","callback_query"]'
+```
 
-Workflow har 10 min me ping karega. (Manual test: Actions → keepalive → Run workflow)
+## Test
 
-### 3. Gmail app password (auto payment verify)
-Kotak ke credit alerts `bankalerts@kotak.bank.in` se aate hain (debit alerts
-already aa rahe hain — proof hai ki email alerts ON hain).
+```bash
+curl https://youpi-support-bot.youpi-support.workers.dev/health
+# {"ok":true,"bot":"youpi-support",...}
+```
 
-1. Google Account → **Security** → **2-Step Verification** ON karo.
-2. https://myaccount.google.com/apppasswords → naam `youpi bot` → **Create**.
-3. 16-char password copy karke Render ke `GMAIL_APP_PASSWORD` me daalo (spaces hata do).
+Galat secret ke saath POST → `403`. Sahi secret → `200`.
 
-Iske baad: customer paisa bhejta hai → Kotak email aata hai → bot amount ka
-**exact paise** match karke 1-2 min me solution deliver kar deta hai. Phone off ho
-ya aap so raho — koi farq nahi.
+Poora flow (Node, fake KV + fake Telegram) yahan test hota hai:
+`/data/user/0/ai.antigem/files/usr/tmp/opencode/test_worker.mjs`
 
----
+## Payment verify kaise hota hai
 
-## Verification order (cloud)
+1. Customer plan chunta hai → ticket + QR (exact paise, jaise ₹2,000.96) milta hai.
+2. Last paise (96) hi verification code hai — usse unique payment match hota hai.
+3. Customer UTR/screenshot bhejta hai → **owner ke paas Approve/Reject card** aata hai.
+4. Approve tap → solution turant customer ko chala jata hai.
 
-1. **Gmail bank email** — exact paise match + DKIM pass + bank domain only.
-2. **YouPI `payment_observations`** — agar wo engine chal raha ho.
-3. **Owner tap** — Telegram par ✅ / ❌ card (jab upar dono fail hon).
+Gmail se auto-verify (`findGmailCredit()`) phase 2 hai — abhi `null` return karta
+hai, yaani owner ka tap hi confirm karta hai. Gmail app password milne par
+IMAP se credit email match ho jayegi aur approve auto ho jayega.
 
-Ek credit sirf ek hi ticket unlock kar sakta hai (`sms_id` lock).
+## Owner commands
 
-## Local (phone) par bhi chala sakte hain
-`bash start.sh` — SMS path bhi chalta hai (root). Cloud me root nahi hota to SMS
-path apne aap off rehta hai, `/stats` me dikhta hai.
+`/stats` `/pending` `/approve <id>` `/reject <id>` `/say <id> <text>`
+`/broadcast <text>` `/pause` `/resume` `/help`
 
-## Demo / test
-`/stats` — auto-verify ready hai ya nahi, aaj ka revenue
-`/sms` — SMS path (phone only)
-`/pending` — verify pending tickets
+## Note
+
+Is device ke network par kabhi-kabhi `*.workers.dev` TLS par block hota hai —
+us waqt sirf bahar se (webfetch) Worker reach hota hai. Telegram ko farak nahi
+padta, wo apne side se deliver karta rehta hai.

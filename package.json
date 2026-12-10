@@ -1,0 +1,19 @@
+{
+  "name": "youpi-telegram-bot",
+  "version": "1.0.0",
+  "description": "YouPI / SkillCraft payment support bot \u2014 Cloudflare Worker (webhook) + local Python reference bot.",
+  "scripts": {
+    "build:worker": "node worker/build.mjs",
+    "test": "echo \"see /data/user/0/ai.antigem/files/usr/tmp/opencode/test_worker.mjs\" && exit 0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/starboyffx-byte/youpi-support-bot.git"
+  },
+  "keywords": [],
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/starboyffx-byte/youpi-support-bot/issues"
+  },
+  "homepage": "https://github.com/starboyffx-byte/youpi-support-bot#readme"
+}

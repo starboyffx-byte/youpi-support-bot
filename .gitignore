@@ -5,3 +5,4 @@ logs/
 __pycache__/
 .tmp/
 tg-login-qr.png
+node_modules/
