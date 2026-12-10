@@ -1,0 +1,140 @@
+{
+  "brand": "YouPI · SkillCraft Pay",
+  "support_hours": "24x7 auto-diagnosis, owner reply 9 AM - 11 PM",
+  "categories": {
+    "payment_not_shown": {
+      "label": "💳 Payment success hua, par panel/order me nahi dikha",
+      "keywords": ["payment nahi", "paisa kat", "success", "nahi dikh", "pending", "processing", "order", "debit", "cut gaya", "failed"],
+      "triage": [
+        "Payment kis app se kiya — GPay, PhonePe, Paytm ya direct bank app?",
+        "Exact amount aur time bataiye (jaise ₹1,499, 9:42 PM)?",
+        "Payment app me status kya dikha raha hai — Success, Processing ya Failed?"
+      ],
+      "free_checks": [
+        "Payment app → History me us transaction ka <b>UTR / reference number</b> copy kar lein (12 digit).",
+        "Bank SMS / statement me debit entry check karein — amount exactly match ho raha hai ya nahi.",
+        "Merchant panel → Payments → filter <b>ALL + SUCCESS + PROCESSING</b>, aur order ID se search karein (status filter sirf 'SUCCESS' par chhoda ho to pending order dikhta hi nahi)."
+      ],
+      "likely": [
+        "<b>Sabse common (60-70%):</b> UPI app ne paisa debit kar liya, par beneficiary bank ne credit reject/pending rakha — NPCI auto-reverse 24-48 ghante me karta hai. Ye merchant ki galti nahi hoti.",
+        "<b>Dusra (20%):</b> Order ID mismatch — purane link/QR se payment hua, isliye naye session se match nahi hua aur panel 'INITIATED' par atka hai.",
+        "<b>Teesra (10-15%):</b> Bank ka credit SMS observer tak nahi pahuncha (DND, dual-SIM, battery optimisation). Paisa aa gaya par system ko pata nahi chala — manual reconcile chahiye."
+      ],
+      "plan_basic": "payment_not_shown_basic",
+      "plan_priority": "payment_not_shown_priority",
+      "plan_basic_text": "<b>Step 1 — Proof nikaalein:</b> UPI app → History → transaction → 'Details' → UTR copy karein. Screenshot me amount, time aur UTR dikhna chahiye.\n<b>Step 2 — Bank se confirm karein:</b> Kotak/bank app → Statement → us amount ki credit entry ka reference number note karein. Dono UTR same hone chahiye.\n<b>Step 3 — Panel reconcile:</b> Admin panel → Payments → search UTR. Agar record nahi hai to 'Manual Entry / Reconcile' se UTR + amount daal kar status SUCCESS karein.\n<b>Step 4 — Auto-attribution fix:</b> Payment settings → Receiving account → UPI ID aur payee naam exactly bank passbook jaisa hone chahiye. Observer device par DND off, battery optimisation off, aur SMS permission ON rakhein.\n<b>Step 5 — Customer ko reply:</b> Ek short message template bhej diya jayega jo aap copy-paste kar sakein.",
+      "plan_priority_text": "Basic steps ke saath main aapke actual data par ye karunga:\n<b>1.</b> Aapke UTR / order ID se DB me session aur observation match karunga.\n<b>2.</b> Observer pipeline check — SMS/Gmail observer live hai ya nahi, last alert kab aaya.\n<b>3.</b> Queue/slot stuck session clear karunga (jo naye payments block kar raha hota hai).\n<b>4.</b> Webhook replay + signature verify karke merchant ko SUCCESS event dobara bhejunga.\n<b>5.</b> 7 din tak follow-up — har naye failed case par same-day reply.\n<b>6.</b> Aapke storefront ke liye ready reconciliation script/SOP bhi de dunga."
+    },
+    "settlement": {
+      "label": "💸 Settlement / withdrawal nahi aaya",
+      "keywords": ["settlement", "payout", "withdraw", "paise nahi aaye", "account me nahi", "transfer", "T+2", "hold", "balance"],
+      "triage": [
+        "Kaunsa account hai — Kotak, HDFC, SBI ya dusra?",
+        "Kitna amount aur kis date ka settlement pending hai?",
+        "Bank statement me credit dikha hai ya bilkul nahi?"
+      ],
+      "free_checks": [
+        "Bank app → Statement → last 7 din ki <b>credit</b> entries filter karein (sirf debit dekhne se credit miss ho jata hai).",
+        "Settlement cycle yaad rakhein: UPI P2P seedha account me aata hai, par aggregator/merchant settlement T+1 se T+3 hota hai.",
+        "Agar amount ₹1 lakh se zyada hai to bank ka daily/nightly limit check karein — hold lag jata hai.",
+        "Merchant panel → Settlements → status 'ON_HOLD' / 'UNDER_REVIEW' hai kya, aur reason note karein."
+      ],
+      "likely": [
+        "<b>Sabse common:</b> Weekend/holiday ki wajah se settlement next working day par shift ho gaya (Fri-Sun transactions Monday ko).",
+        "<b>Risk hold:</b> sudden high volume ya naye account par bank ka automated review — paisa safe hota hai, sirf release late hota hai.",
+        "<b>Wrong account:</b> settlement account me IFSC/account number update hua ho par verification pending ho."
+      ],
+      "plan_basic_text": "<b>Step 1 — Timeline nikalein:</b> Settlement report export karein (date, gross, fees, net, UTR).\n<b>Step 2 — Bank match:</b> Net amount se statement me credit search karein. Mila to settlement complete hai, panel ka status hi galat hai.\n<b>Step 3 — Hold clear:</b> Panel → Settlement settings → account verification complete karein (penny drop / cancelled cheque).\n<b>Step 4 — Limit fix:</b> Bank branch/NetBanking se daily UPI limit badhwayein ya settlement ko 2 din me split karein.\n<b>Step 5 — Escalation:</b> Agar 3 working day se zyada ho gaya to bank ko likhit complaint + reference number — template diya jayega.",
+      "plan_priority_text": "<b>1.</b> Main aapke actual settlement report aur bank statement ko line-by-line match karunga.\n<b>2.</b> Missing UTR ka root cause (observer, webhook, limit, hold) pakadunga.\n<b>3.</b> Bank complaint / escalation draft ready kar dunga, reference ke saath.\n<b>4.</b> Settlement split plan banaunga taaki high volume par hold na lage.\n<b>5.</b> 7 din follow-up + har din status update."
+    },
+    "api_integration": {
+      "label": "🔌 API / Webhook / Integration error",
+      "keywords": ["api", "webhook", "integration", "error", "500", "401", "403", "signature", "callback", "code", "sdk", "key", "invalid", "cors", "cors", "json"],
+      "triage": [
+        "Kaunsi API call fail ho rahi hai — create payment, status check ya webhook?",
+        "Exact error mila hai? (status code + error message paste kar dein)",
+        "Aap Node.js, PHP, Laravel, Python ya kisi aur stack par ho?"
+      ],
+      "free_checks": [
+        "Webhook <b>signature</b> verify ho raha hai? Raw body (parsed JSON nahi) se HMAC-SHA256 nikaalna hota hai — 90% 401 isi wajah se aate hain.",
+        "Amount <b>paise</b> me ja raha hai? ₹499 = 49900. Rupees bhejne par 'amount invalid' aata hai.",
+        "Webhook URL <b>public HTTPS</b> hai? localhost / http / self-signed par Telegram/bank callback nahi pahunchta.",
+        "Idempotency key bhej rahe hain? Warna duplicate payment sessions ban jate hain."
+      ],
+      "likely": [
+        "<b>401/403:</b> API key header galat (`Authorization: Bearer` vs `X-API-Key`) ya key rotate ho gayi.",
+        "<b>Webhook nahi aa raha:</b> firewall/ngrok band ho gaya, ya endpoint 200 ke bajaye 500 return kar raha hai — gateway retry ke baad drop kar deta hai.",
+        "<b>Signature mismatch:</b> secret me trailing space / newline, ya JSON.stringify ke badle raw body use nahi hua.",
+        "<b>CORS:</b> frontend se direct call kar rahe hain — gateway call server se honi chahiye, browser se nahi."
+      ],
+      "plan_basic_text": "<b>Step 1 — Key check:</b> panel → Developers → API keys → key active hai, environment (test/live) match karta hai.\n<b>Step 2 — cURL test:</b> Postman/cURL se pehle direct call karein. Wahi fail ho to key/URL ka issue hai, code ka nahi.\n<b>Step 3 — Signature:</b> raw request body + secret se HMAC-SHA256 nikaal kar `X-Signature` se compare karein (timing-safe).\n<b>Step 4 — Webhook:</b> endpoint ko 200 return karwayein 5 second ke andar, processing background queue me daalein.\n<b>Step 5 — Retry:</b> idempotency key + webhook replay button se missed events dobara bhejein.\n<b>Step 6:</b> Kaam karta sample code (Node + PHP) bhej diya jayega.",
+      "plan_priority_text": "<b>1.</b> Main aapka code/response pair dekh kar exact line pakadunga (screenshot ya code paste kar dein).\n<b>2.</b> Live server par webhook test bhej kar log verify karunga.\n<b>3.</b> Signature verification ka working snippet aapke stack me likh dunga.\n<b>4.</b> Retry + idempotency + error handling add kar dunga taaki duplicate na bane.\n<b>5.</b> Deployment (domain/SSL/firewall) tak guided setup.\n<b>6.</b> 7 din support, har break par same-day fix."
+    },
+    "account_blocked": {
+      "label": "🔒 Account block / KYC / limit issue",
+      "keywords": ["block", "ban", "kyc", "freeze", "limit", "hold", "verify", "suspend", "account band", "restrict", "document"],
+      "triage": [
+        "Kya message aaya hai — account panel me ya bank SMS me? (exact words)",
+        "KYC complete hai? PAN + bank statement upload hua tha?",
+        "Block kab se hai aur us time kitna volume/amount aa raha tha?"
+      ],
+      "free_checks": [
+        "Panel → Compliance/KYC → pending document ka naam note karein (PAN, GST, bank proof, selfie).",
+        "Bank SMS/email me 'review', 'freeze', 'limit exceeded' keyword search karein — reason wahin likha hota hai.",
+        "Agar sudden high volume tha to 24 ghante transactions rok dein — review jaldi clear hota hai.",
+        "Duplicate account / same PAN se dusra account hai kya? Bank use risk mark karta hai."
+      ],
+      "likely": [
+        "<b>KYC pending:</b> ek document adhura — sabse aasan fix, 24h me clear ho jata hai.",
+        "<b>Velocity flag:</b> 24h me limit se zyada credit — bank ka automated hold, 2-7 din.",
+        "<b>Chargeback/fraud report:</b> kisi customer ne dispute kiya — proof chahiye (invoice, chat, delivery proof).",
+        "<b>Ye permanent ban nahi hota</b> — 95% case temporary review hota hai, par bina document ke clear nahi hota."
+      ],
+      "plan_basic_text": "<b>Step 1 — Reason nikalein:</b> SMS/email/panel se exact hold reason copy karein.\n<b>Step 2 — Documents ready:</b> PAN, Aadhaar (masked), bank statement 3 mahine, business proof (GST/udyam/invoice), aur ek short 'what I sell' note.\n<b>Step 3 — Reply draft:</b> bank/aggregator ko structured reply — hold reason, proof attach, expected resolution date.\n<b>Step 4 — Alternate rail:</b> jab tak review chal raha hai, dusre receiving account se collection chalu rakhein (merchant ke naam par hi).\n<b>Step 5 — Repeat na ho:</b> per-day volume cap aur KYC update reminders set karein.",
+      "plan_priority_text": "<b>1.</b> Main aapke case ka exact hold reason database/records se cross-check karunga.\n<b>2.</b> Bank/aggregator ke liye complete escalation email draft + attachment list banaunga.\n<b>3.</b> Follow-up timeline aur har reply ka jawab ready karunga.\n<b>4.</b> Backup receiving account setup guided karunga (zero downtime collection).\n<b>5.</b> 7 din daily follow-up jab tak release na ho."
+    },
+    "refund": {
+      "label": "↩️ Refund / double debit / cancel",
+      "keywords": ["refund", "wapas", "double", "do baar", "duplicate", "cancel", "dispute", "chargeback", "reverse"],
+      "triage": [
+        "Double debit hua hai ya payment ke baad cancel karna hai?",
+        "Amount aur date bataiye, UTR bhi ho to bhej dein.",
+        "Customer ne bank me complaint ki hai kya?"
+      ],
+      "free_checks": [
+        "Failed/pending UPI auto-reverse hota hai 24-48h me — usse pehle manual refund na karein, warna double ho jayega.",
+        "UPI refund sirf <b>collect request</b> ya bank ke through hota hai, direct 'send money' se nahi (woh naya payment ban jata hai).",
+        "Duplicate debit ke case me dono UTR alag hote hain — dono ka screenshot rakhein.",
+        "Merchant panel → Payments → Refund button sirf successful payment par kaam karta hai."
+      ],
+      "likely": [
+        "<b>Double debit:</b> customer ne QR scan karke 2 baar pay kiya — dono success hue. Ek refund karna hoga.",
+        "<b>Auto-reverse pending:</b> paisa customer ke account me hi nahi aaya — bank 48h me khud wapas karega.",
+        "<b>Chargeback:</b> customer ne bank me dispute kiya — evidence ke bina aap harenge."
+      ],
+      "plan_basic_text": "<b>Step 1 — Confirm karein:</b> dono transaction ke UTR compare karein, amount aur time note karein.\n<b>Step 2 — Auto-reverse wait:</b> 48h tak bank se status lein — 'reversed' hai to kuch nahi karna.\n<b>Step 3 — Manual refund:</b> UPI app se exact UTR/ VPA par refund bhejein, screenshot 'refund proof' ke roop me rakhein.\n<b>Step 4 — Panel update:</b> payment status REFUNDED karein, note me UTR daalein — audit ke liye.\n<b>Step 5 — Dispute proof:</b> invoice, delivery proof, chat, aur refund proof ka folder bana kar rakhein.",
+      "plan_priority_text": "<b>1.</b> Main dono entries ka match karke confirm karunga — real double debit hai ya auto-reverse pending.\n<b>2.</b> Refund ka exact amount aur rasta (VPA/collect) bataunga.\n<b>3.</b> Customer ke liye professional refund message template.\n<b>4.</b> Dispute/chargeback reply draft with evidence list.\n<b>5.</b> 7 din follow-up jab tak paisa settle na ho."
+    },
+    "other": {
+      "label": "🛠️ Kuch aur problem",
+      "keywords": [],
+      "triage": [
+        "Problem ek line me likhein — kya ho raha hai aur kab se?",
+        "Kaunsi app/panel me problem hai?",
+        "Kya error message ya screenshot hai?"
+      ],
+      "free_checks": [
+        "Problem ko 3 hisson me tod kar likhein: kya kiya → kya expect kiya → actually kya hua.",
+        "Jo error message hai uske exact words rakhein — guess mat karein.",
+        "Last working time se pehle kya badla (password, key, server, settings)?"
+      ],
+      "likely": [
+        "Zyadatar 'random' problems ek recent change (key rotate, config edit, deploy) se judi hoti hain.",
+        "Agar sab kuch sahi lag raha hai aur sirf ek device par problem hai — cache/permissions ka issue hota hai.",
+        "Duplicate/dusra account ya purana app version bhi common reason hai."
+      ],
+      "plan_basic_text": "<b>Step 1:</b> Problem statement + exact error + last working timestamp likhein.\n<b>Step 2:</b> Recent changes list karein aur ek-ek revert karke test karein.\n<b>Step 3:</b> Cache/update/permissions check karein.\n<b>Step 4:</b> Ek clean test case banayein (naya customer, chhota amount).\n<b>Step 5:</b> Aapke case ke hisaab se exact fix steps bhej diye jayenge.",
+      "plan_priority_text": "<b>1.</b> Main aapke case ko detail me sun kar root cause pakadunga.\n<b>2.</b> Live setup/panel me guided fix karunga.\n<b>3.</b> Prevent checklist banaunga.\n<b>4.</b> 7 din follow-up."
+    }
+  }
+}

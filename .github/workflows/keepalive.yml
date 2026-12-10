@@ -1,0 +1,19 @@
+name: keepalive
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: ping bot health endpoint
+        run: |
+          if [ -z "${{ secrets.HEALTH_URL }}" ]; then echo "HEALTH_URL secret not set"; exit 0; fi
+          for i in 1 2 3; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 20 "${{ secrets.HEALTH_URL }}/health" || true)
+            echo "try $i -> $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 20
+          done
+          echo "bot did not answer"

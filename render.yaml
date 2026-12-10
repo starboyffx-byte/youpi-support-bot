@@ -1,0 +1,25 @@
+services:
+  - type: worker
+    name: youpi-telegram-bot
+    env: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -u bot.py
+    envVars:
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: OWNER_TG_ID
+        sync: false
+      - key: UPI_ID
+        value: 8789221890@kotakbank
+      - key: UPI_NAME
+        value: Vicky Kumar Das
+      - key: PRICE_BASIC
+        value: "2000"
+      - key: PRICE_PRIORITY
+        value: "5000"
+      - key: GMAIL_USER
+        sync: false
+      - key: GMAIL_APP_PASSWORD
+        sync: false
+      - key: BOT_DB
+        value: /data/bot.sqlite

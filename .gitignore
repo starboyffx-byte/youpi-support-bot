@@ -1,0 +1,7 @@
+.env
+data/
+logs/
+*.pid
+__pycache__/
+.tmp/
+tg-login-qr.png
