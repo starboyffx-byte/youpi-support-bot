@@ -717,6 +717,7 @@ const OWNER_HELP =
   "/pause — bot band (naye msgs ignore)\n" +
   "/resume — bot chalu\n" +
   "/kb &lt;category&gt; — category ka text\n" +
+  "/gtest &lt;amount&gt; — Gmail IMAP auto-verify test\n" +
   "/id — aapki id\n" +
   "/ping — health";
 
@@ -829,6 +830,27 @@ async function ownerCommand(env, tgId, text) {
     return await send(env, tgId, "▶️ Bot live.");
   }
 
+  if (cmd === "gtest") {
+    const needle = /^\d+\.\d{2}$/.test(arg) ? arg : "0.00";
+    await send(env, tgId, `🔍 Gmail check chalu… (amount: <code>${needle}</code>)`);
+    const r = await gmailScan(env, needle, 5);
+    const lines = [
+      `<b>Gmail IMAP test</b>`,
+      `stage: <code>${r.stage}</code>`,
+      `login/mailbox: ${r.stage === "creds" ? "❌" : r.ok || r.stage === "done" ? "✅" : "…"}`,
+      `query: <code>${esc(r.query || "-")}</code>`,
+      `mails mile: ${r.uids.length}`,
+    ];
+    if (r.error) lines.push(`error: <code>${esc(r.error)}</code>`);
+    for (const c of (r.checked || []).slice(0, 4)) {
+      lines.push(
+        `\n#${c.uid} ${c.ok ? "✅ match" : "❌"}\n  from: ${esc(c.from || "-")}\n  subj: ${esc(c.subject || "-")}\n  amount=${c.hasAmount} credit=${c.isCredit} debit=${c.isDebit} bank=${c.bank}`
+      );
+    }
+    if (r.ok && r.best) lines.push(`\n✅ Auto-verify ready. Ticket claim id: <code>${r.best.id}</code>`);
+    return await send(env, tgId, lines.join("\n"));
+  }
+
   if (cmd === "kb") {
     const cat = KB.categories[arg];
     if (!cat) return await send(env, tgId, "Categories: " + Object.keys(KB.categories).join(", "));
@@ -860,9 +882,211 @@ async function findPayment(env, t) {
   return null;
 }
 
-/** Placeholder — wired in phase 2 (IMAP over TCP sockets). */
+/* ------------------------------------------- IMAP (cloudflare:sockets) -- */
+/* Cloudflare Worker me Node ka net nahi hota, lekin cloudflare:sockets se
+   raw TLS khul jata hai — isi se Gmail IMAP (993) chalta hai. */
+
+let _socksConnect = null;
+async function socksConnect(address, opts) {
+  if (!_socksConnect) _socksConnect = (await import("cloudflare:sockets")).connect;
+  return _socksConnect(address, opts);
+}
+
+function imapQuote(s) {
+  return '"' + String(s).replace(/[\\"]/g, (m) => "\\" + m) + '"';
+}
+
+class Imap {
+  constructor(socket) {
+    this.sock = socket;
+    this.writer = socket.writable.getWriter();
+    this.reader = socket.readable.getReader();
+    this.buf = new Uint8Array(0);
+    this.enc = new TextEncoder();
+    this.dec = new TextDecoder();
+    this.n = 0;
+  }
+  async _pull() {
+    const { value, done } = await this.reader.read();
+    if (done) throw new Error("imap: connection band ho gaya");
+    if (!value || !value.length) return;
+    const nb = new Uint8Array(this.buf.length + value.length);
+    nb.set(this.buf, 0);
+    nb.set(value, this.buf.length);
+    this.buf = nb;
+  }
+  _text() {
+    return this.dec.decode(this.buf);
+  }
+  _cut(text, upto) {
+    this.buf = this.enc.encode(text.slice(upto));
+  }
+  async _need(n, timeout) {
+    const t0 = Date.now();
+    while (this.buf.length < n) {
+      if (Date.now() - t0 > timeout) throw new Error("imap: literal timeout");
+      await this._pull();
+    }
+    const out = this.buf.slice(0, n);
+    this.buf = this.buf.slice(n);
+    return out;
+  }
+  async send(line) {
+    await this.writer.write(this.enc.encode(line + "\r\n"));
+  }
+  /** Ek command bhej kar tag ka status aur us se pehle ka poora text deta hai. */
+  async cmd(line, timeout = 20000) {
+    const tag = "T" + ++this.n;
+    await this.send(tag + " " + line);
+    const re = new RegExp("^" + tag + " (OK|NO|BAD)", "m");
+    const t0 = Date.now();
+    for (;;) {
+      const text = this._text();
+      const m = text.match(re);
+      if (m) {
+        this._cut(text, m.index + m[0].length);
+        return { st: m[1], text: text.slice(0, m.index) };
+      }
+      if (Date.now() - t0 > timeout) throw new Error("imap: timeout (" + line.split(/\s/)[0] + ")");
+      await this._pull();
+    }
+  }
+  /** UID FETCH — headers + thoda body, dono literals ke roop me. */
+  async fetch(uid, timeout = 25000) {
+    const tag = "T" + ++this.n;
+    await this.send(
+      tag + " UID FETCH " + uid + " (BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)] BODY.PEEK[TEXT]<0.6000>)"
+    );
+    const tagRe = new RegExp("^" + tag + " (OK|NO|BAD)[^\\r\\n]*", "m");
+    const lits = [];
+    let status = "NO";
+    const t0 = Date.now();
+    for (;;) {
+      const text = this._text();
+      const tm = text.match(tagRe);
+      const lm = text.match(/\{(\d+)\}\r\n/);
+      if (tm && (!lm || lm.index > tm.index)) {
+        this._cut(text, tm.index + tm[0].length);
+        status = tm[1];
+        break;
+      }
+      if (lm) {
+        this._cut(text, lm.index + lm[0].length);
+        lits.push(this.dec.decode(await this._need(Number(lm[1]), timeout)));
+        continue;
+      }
+      if (Date.now() - t0 > timeout) throw new Error("imap: fetch timeout");
+      await this._pull();
+    }
+    return { status, head: lits[0] || "", body: lits[1] || "" };
+  }
+  close() {
+    try {
+      this.writer.close();
+    } catch (e) {}
+    try {
+      this.sock.close();
+    } catch (e) {}
+  }
+}
+
+const BANK_RE =
+  /(kotak|hdfc|icici|axis|state bank|\bsbi\b|yes bank|idfc|indusind|punjab national|bank of baroda|canara|union bank|paytm|phonepe|google pay|gpay|airtel payments|upi|razorpay|bharatpe|skillcraft|youpi)/i;
+const CREDIT_RE = /(credited|credit of|has been credited|received|deposited|added to|money received|payment received)/i;
+const DEBIT_RE = /(debited|debit of|has been debited|withdrawn|withdrawal|\bspent\b|paid to|sent to|transferred to)/i;
+
+/** Quoted-printable / HTML ko ek plain line me badal deta hai. */
+function flatten(raw) {
+  return String(raw)
+    .replace(/=\r?\n/g, "")
+    .replace(/=([0-9A-F]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/(\d),(?=\d)/g, "$1")
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
+/**
+ * Gmail me diye gaye amount (paise ke saath) ka credit alert dhoondhta hai.
+ * Diagnose ke liye har stage ka natija bhi deta hai (owner /gtest ke liye).
+ */
+async function gmailScan(env, needle, limit = 6) {
+  const user = String(env.GMAIL_USER || "").trim();
+  const pass = String(env.GMAIL_APP_PASSWORD || "").replace(/\s+/g, "");
+  const out = { ok: false, stage: "creds", error: "", uids: [], checked: [] };
+  if (!user || !pass) {
+    out.error = "GMAIL_USER / GMAIL_APP_PASSWORD bindings nahi hain";
+    return out;
+  }
+  let im = null;
+  try {
+    out.stage = "tls";
+    const conn = await socksConnect({ hostname: "imap.gmail.com", port: 993 }, { secureTransport: "on" });
+    im = new Imap(conn);
+
+    out.stage = "greeting";
+    await im.cmd("CAPABILITY", 15000);
+
+    out.stage = "login";
+    const li = await im.cmd("LOGIN " + imapQuote(user) + " " + imapQuote(pass), 20000);
+    if (li.st !== "OK") {
+      out.error = "Gmail login fail — app password (16 letters) chahiye, account password nahi";
+      return out;
+    }
+
+    out.stage = "mailbox";
+    let sel = await im.cmd('SELECT "[Gmail]/All Mail"', 20000);
+    if (sel.st !== "OK") sel = await im.cmd('SELECT "INBOX"', 20000);
+
+    out.stage = "search";
+    const q = needle + " newer_than:3d";
+    const sr = await im.cmd("UID SEARCH X-GM-RAW " + imapQuote(q), 20000);
+    const ids = (sr.text.match(/\* SEARCH([\d ]*)/) || [, ""])[1].trim();
+    out.uids = ids ? ids.split(/\s+/).filter(Boolean) : [];
+    out.query = q;
+
+    out.stage = "fetch";
+    for (const uid of out.uids.slice(-limit)) {
+      const f = await im.fetch(uid);
+      const all = flatten(f.head + " " + f.body);
+      const row = {
+        uid,
+        hasAmount: all.includes(needle),
+        isCredit: CREDIT_RE.test(all),
+        isDebit: DEBIT_RE.test(all),
+        bank: BANK_RE.test(all),
+        subject: (f.head.match(/^Subject:(.*)$/im) || [, ""])[1].trim().slice(0, 80),
+        from: (f.head.match(/^From:(.*)$/im) || [, ""])[1].trim().slice(0, 80),
+      };
+      row.ok = row.hasAmount && row.isCredit && !row.isDebit && row.bank;
+      out.checked.push(row);
+      if (row.ok) {
+        out.ok = true;
+        out.best = { id: "gm:" + uid, via: "gmail", from: row.from, subject: row.subject };
+        break;
+      }
+    }
+    out.stage = "done";
+    return out;
+  } catch (e) {
+    out.error = String((e && e.message) || e).slice(0, 200);
+    return out;
+  } finally {
+    try {
+      if (im) {
+        await im.cmd("LOGOUT", 5000);
+        im.close();
+      }
+    } catch (e) {}
+  }
+}
+
 async function findGmailCredit(env, t) {
-  return null;
+  const needle = (Number(t.amount_paise) / 100).toFixed(2);
+  const r = await gmailScan(env, needle, 5);
+  return r.ok ? r.best : null;
 }
 
 /* ------------------------------------------------------------------ main */
@@ -902,6 +1126,15 @@ export default {
     if (request.method === "GET" && url.pathname === "/me") {
       const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/getMe`);
       return json(await r.json());
+    }
+    // Gmail auto-verify diagnostic (secret protected): /gmail-test?amount=2000.96
+    if ((request.method === "GET" || request.method === "POST") && url.pathname === "/gmail-test") {
+      if (env.WEBHOOK_SECRET && request.headers.get("x-telegram-bot-api-secret-token") !== env.WEBHOOK_SECRET) {
+        return new Response("forbidden", { status: 403 });
+      }
+      const amount = url.searchParams.get("amount") || "0.00";
+      const r = await gmailScan(env, amount, Number(url.searchParams.get("limit") || 5));
+      return json(r);
     }
     return new Response("YouPI support bot", { status: 200 });
   },
